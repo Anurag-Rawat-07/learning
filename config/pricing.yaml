@@ -1,0 +1,58 @@
+# =====================================================================
+# FILE:        config/pricing.yaml
+# PURPOSE:     Unit prices Frugalia uses to turn resource requests into monthly dollars.
+#              They MUST equal the OpenCost custom pricing in infra/helm-values/opencost.yaml,
+#              so that our deterministic estimates and OpenCost's allocation numbers agree.
+#              These are illustrative lab prices (roughly GKE-like on-demand vs spot), not a
+#              quote from any cloud provider.
+# SRS:         FR-CE-1, FR-CE-2, FR-DATA-3, NFR-MAINT-2
+# MILESTONE:   M2
+# LEARN FIRST: How cloud compute is billed (per core-hour, per GB-hour), spot vs on-demand,
+#              GB vs GiB (Study Guide ch. 5 "FinOps basics"; Free Ed. ch. 3 "OpenCost")
+# DEPENDS ON:  nothing
+# USED BY:     src/frugalia/core/pricing.py load_prices(); tests/unit/test_pricing.py
+# FUNCTIONS:
+#   (keys) cpu_core_hour, ram_gb_hour, spot_cpu_core_hour, spot_ram_gb_hour,
+#          storage_gb_month, lb_hour, hours_per_month
+#     WHAT:  flat key -> number map; load_prices() returns it as a dict[str, float].
+#     WHY:   prices live in config (never hard-coded) so they can change without code changes.
+#     HOW:   1. yaml.safe_load  2. pricing.py multiplies requests by these numbers.
+#     EDGE:  a missing key raises KeyError in pricing.py - keep all seven keys.
+#     TEST:  test_pricing.py pins 1 core + 1 GB x 2 replicas = 52.34 USD/month.
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py config/pricing.yaml
+#   then compare every number with infra/helm-values/opencost.yaml (customPricing.costModel).
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# # # USD per vCPU core per hour, on-demand. 0.031611 is OpenCost's default custom CPU price
+# # # (about 23 USD per core per month).
+# cpu_core_hour: 0.031611
+#
+# # # USD per GB (10^9 bytes, NOT GiB) of RAM per hour, on-demand (about 3.09 USD per GB-month).
+# ram_gb_hour: 0.004237
+#
+# # # Spot / preemptible prices: roughly 79% cheaper than on-demand. Used by
+# # # identify_spot_candidates to estimate what moving to the spot pool would save.
+# spot_cpu_core_hour: 0.006655
+# spot_ram_gb_hour: 0.000892
+#
+# # # USD per GB of persistent disk per month (standard disk). A 5Gi orphan PVC ~= 0.21 USD/month.
+# # # OpenCost wants this per GB-HOUR: 0.04 / 730 = 0.00005479 (see opencost.yaml).
+# storage_gb_month: 0.04
+#
+# # # USD per hour for one cloud load balancer (forwarding rule): 0.025 * 730 = 18.25 USD/month.
+# # # On k3d the LoadBalancer is free (klipper-lb) - this models what it would cost in a cloud.
+# lb_hour: 0.025
+#
+# # # Average hours in a month (365 * 24 / 12 = 730). Every "monthly" number uses this.
+# hours_per_month: 730
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Changing a price here but not in infra/helm-values/opencost.yaml (estimates stop matching).
+# - Treating ram_gb_hour as per GiB: 1 GiB = 1.073741824 GB, a 7% error on memory cost.
+# - Putting storage per hour here: this file uses per MONTH for storage, OpenCost per hour.
+# - Quoting these numbers as real cloud prices in the README - label them illustrative.
+# =====================================================================

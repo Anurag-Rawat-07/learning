@@ -1,0 +1,42 @@
+# =====================================================================
+# FILE:        kubernetes/namespaces.yaml
+# PURPOSE:     Creates the two namespaces Frugalia owns: `kagent` (agents, frugalia-mcp,
+#              webhook, Slack MCP) and `demo` (deliberately wasteful workloads).
+#              `monitoring` and `opencost` are created by their Helm installs (--create-namespace).
+# SRS:         FR-LAB-1, NFR-SEC-1
+# MILESTONE:   M1
+# LEARN FIRST: namespaces as a scope for RBAC and resources (Study Guide ch. 2)
+# DEPENDS ON:  nothing
+# USED BY:     every other manifest; scripts/lab-up.sh; Makefile deploy
+# FUNCTIONS:
+#   Namespace kagent
+#     WHAT:  home of kagent (installed by Helm into it) and of our components.
+#     EDGE:  the kagent Helm chart may create it too - `kubectl apply` is idempotent.
+#     TEST:  kubectl get ns kagent demo
+#   Namespace demo
+#     WHAT:  the ONLY namespace frugalia-mcp may patch (Role frugalia-patch in rbac.yaml).
+#     WHY:   label frugalia.io/demo=true makes it easy to find and to clean up.
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py kubernetes/namespaces.yaml
+#   kubectl apply -f kubernetes/namespaces.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# apiVersion: v1
+# kind: Namespace
+# metadata:
+#   name: kagent
+# ---
+# apiVersion: v1
+# kind: Namespace
+# metadata:
+#   name: demo
+#   labels:
+#     frugalia.io/demo: "true"
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Adding `monitoring` here AND letting Helm create it: harmless, but Helm then does not own it.
+# - Putting demo workloads in `default`: RBAC (frugalia-patch) only covers `demo`.
+# =====================================================================

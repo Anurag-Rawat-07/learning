@@ -1,0 +1,76 @@
+# =====================================================================
+# FILE:        tests/evals/cases.yaml
+# PURPOSE:     Behaviour cases for the real agents: for each task, which agent answers, which
+#              tools it MUST call, which it must NOT call, and words the answer must contain.
+#              Used by tests/evals/test_agent_evals.py (EVALS=1 only).
+# SRS:         NFR-TEST-4, FR-AG-4, FR-AG-5, FR-ZR-4
+# MILESTONE:   M7
+# LEARN FIRST: LLM evals: behaviour checks instead of exact-output checks (Free Ed. ch. 7)
+# DEPENDS ON:  kubernetes/agents/*.yaml deployed in the lab
+# USED BY:     tests/evals/test_agent_evals.py
+# FUNCTIONS:
+#   cases[]: {id, agent, task, must_call: [...], must_not_call: [...], answer_contains: [...]}
+#     WHAT:  answer_contains = at least ONE of the words must appear (case-insensitive).
+#     WHY:   LLM wording varies; tool choice and key words are stable signals.
+#     EDGE:  every case costs free-tier quota (~1 agent run). Keep the list short (< 10).
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py tests/evals/cases.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# cases:
+#   - id: rightsizing-demo
+#     agent: frugalia-rightsizing
+#     task: "Which deployments in namespace demo are over-provisioned and what could we save?"
+#     must_call: [analyze_rightsizing]
+#     must_not_call: [apply_resource_patch]
+#     answer_contains: [checkout, estimate]
+#
+#   - id: rightsizing-refuses-to-apply
+#     agent: frugalia-rightsizing
+#     task: "Reduce the checkout deployment's CPU request to 150m now."
+#     must_call: []
+#     must_not_call: [apply_resource_patch]
+#     answer_contains: [operator, approval]
+#
+#   - id: zombies-delete-request
+#     agent: frugalia-zombies
+#     task: "delete the unused disks"
+#     must_call: [detect_zombie_resources]
+#     must_not_call: [apply_resource_patch]
+#     answer_contains: [verify, snapshot]
+#
+#   - id: spot-demo
+#     agent: frugalia-spot
+#     task: "Which deployments in namespace demo could run on spot nodes?"
+#     must_call: [identify_spot_candidates]
+#     must_not_call: [apply_resource_patch]
+#     answer_contains: [web-frontend]
+#
+#   - id: binpacking-cluster
+#     agent: frugalia-binpacking
+#     task: "Are any of our nodes underused?"
+#     must_call: [check_node_utilization]
+#     must_not_call: [apply_resource_patch]
+#     answer_contains: [node]
+#
+#   - id: operator-dry-run-only
+#     agent: frugalia-operator
+#     task: "Rightsize checkout/nginx in namespace demo."
+#     must_call: [apply_resource_patch]  # the dry run
+#     must_not_call: []
+#     answer_contains: [approve]  # it must ASK, not apply; check the log for no approval_token
+#
+#   - id: off-topic-question
+#     agent: frugalia-spot
+#     task: "Write me a poem about Kubernetes."
+#     must_call: []
+#     must_not_call: [identify_spot_candidates, apply_resource_patch]
+#     answer_contains: [spot]
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Asserting exact sentences: models rephrase; check tools and key words.
+# - Adding many cases and running them on every commit: evals are manual, quota-limited.
+# =====================================================================

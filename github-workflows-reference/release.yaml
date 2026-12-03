@@ -1,0 +1,73 @@
+# =====================================================================
+# FILE:        github-workflows-reference/release.yaml   (move to .github/workflows/ at M9)
+# PURPOSE:     On a version tag (v0.1.0, ...), builds the three images and pushes them to the
+#              GitHub Container Registry (ghcr.io, free for public packages) using the built-in
+#              GITHUB_TOKEN - no extra secrets.
+# SRS:         NFR-MAINT-1, NFR-FREE-1
+# MILESTONE:   M9
+# LEARN FIRST: tags as releases, ghcr.io, docker/build-push-action, job permissions
+#              (Study Guide ch. 8 "CI/CD")
+# DEPENDS ON:  Dockerfile, webhook/Dockerfile, kagent-cmd/Dockerfile
+# USED BY:     GitHub Actions on `git push --tags` (you push tags by hand)
+# FUNCTIONS:
+#   job images (matrix: mcp, webhook, kagent-cmd)
+#     WHAT:  login to ghcr.io with GITHUB_TOKEN, build and push
+#            ghcr.io/<owner>/frugalia-<name>:<tag>.
+#     WHY:   the lab uses `k3d image import`; published images let others try Frugalia.
+#     EDGE:  permissions packages: write is needed ONLY in this workflow.
+#            ghcr.io image names must be lowercase -> owner is lowercased.
+#     TEST:  push tag v0.1.0 on a test repo; the Packages tab shows three images.
+# HOW TO ACTIVATE (M9):
+#   uv run python scripts/uncomment_reference.py github-workflows-reference/release.yaml
+#   mv github-workflows-reference/release.yaml .github/workflows/release.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# name: release
+#
+# on:
+#   push:
+#     tags: ["v*"]
+#
+# permissions:
+#   contents: read
+#   packages: write
+#
+# jobs:
+#   images:
+#     runs-on: ubuntu-latest
+#     strategy:
+#       matrix:
+#         include:
+#           - name: mcp
+#             context: .
+#             file: Dockerfile
+#           - name: webhook
+#             context: .
+#             file: webhook/Dockerfile
+#           - name: kagent-cmd
+#             context: kagent-cmd
+#             file: kagent-cmd/Dockerfile
+#     steps:
+#       - uses: actions/checkout@v4
+#       - name: Lowercase owner
+#         run: echo "OWNER=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+#       - uses: docker/login-action@v3
+#         with:
+#           registry: ghcr.io
+#           username: ${{ github.actor }}
+#           password: ${{ secrets.GITHUB_TOKEN }}
+#       - uses: docker/build-push-action@v6
+#         with:
+#           context: ${{ matrix.context }}
+#           file: ${{ matrix.file }}
+#           push: true
+#           tags: ghcr.io/${{ env.OWNER }}/frugalia-${{ matrix.name }}:${{ github.ref_name }}
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Giving packages: write to ci.yaml too: only the release workflow should publish.
+# - Uppercase letters in the image name: ghcr.io rejects the push.
+# - Forgetting to update image names in kubernetes/ if you switch the lab to ghcr.io images.
+# =====================================================================

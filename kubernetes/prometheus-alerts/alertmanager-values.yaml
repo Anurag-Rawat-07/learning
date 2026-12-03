@@ -1,0 +1,63 @@
+# =====================================================================
+# FILE:        kubernetes/prometheus-alerts/alertmanager-values.yaml
+# PURPOSE:     Extra Helm values for kube-prometheus-stack that configure AlertManager: alerts
+#              with a frugalia_workflow label go to our webhook; everything else goes to a
+#              "null" receiver (dropped). Applied with `helm upgrade ... -f` on top of
+#              infra/helm-values/kube-prometheus-stack.yaml.
+# SRS:         FR-AUTO-3, FR-AUTO-4, NFR-FREE-2
+# MILESTONE:   M8
+# LEARN FIRST: AlertManager routing tree (route, matchers, group_by, repeat_interval),
+#              webhook receivers (Study Guide ch. 4 "Prometheus & alerting")
+# DEPENDS ON:  webhook/deployment.yaml (Service alert-webhook:8080), alert-rules.yaml
+# USED BY:     scripts/lab-up.sh (helm upgrade --install prometheus ... -f this file)
+# FUNCTIONS:
+#   alertmanager.config.route
+#     WHAT:  default receiver "null"; child route matchers frugalia_workflow=~".+" ->
+#            receiver frugalia-webhook, group_by [namespace, frugalia_workflow],
+#            repeat_interval 24h.
+#     WHY:   group_by -> one notification per namespace+workflow; repeat 24h -> at most one
+#            repeat per day (free-tier friendly). The webhook also dedupes for 6h.
+#   alertmanager.config.receivers
+#     WHAT:  "null" (no config) and frugalia-webhook (webhook_configs, send_resolved false).
+#     EDGE:  the Watchdog alert from kube-prometheus-stack must match something -> "null".
+#     TEST:  kubectl -n monitoring port-forward svc/prometheus-kube-prometheus-alertmanager 9093,
+#            open the UI -> Status shows the route tree.
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py kubernetes/prometheus-alerts/alertmanager-values.yaml
+#   helm upgrade prometheus prometheus-community/kube-prometheus-stack -n monitoring \
+#     -f infra/helm-values/kube-prometheus-stack.yaml -f kubernetes/prometheus-alerts/alertmanager-values.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# alertmanager:
+#   config:
+#     global:
+#       resolve_timeout: 5m
+#     route:
+#       receiver: "null"
+#       group_by: [namespace, frugalia_workflow]
+#       group_wait: 30s
+#       group_interval: 5m
+#       repeat_interval: 24h
+#       routes:
+#         - receiver: frugalia-webhook
+#           matchers:
+#             - frugalia_workflow=~".+"
+#           group_by: [namespace, frugalia_workflow]
+#           repeat_interval: 24h
+#     receivers:
+#       - name: "null"
+#       - name: frugalia-webhook
+#         webhook_configs:
+#           - url: http://alert-webhook.kagent.svc.cluster.local:8080/alerts
+#             send_resolved: false
+#     # # kube-prometheus-stack adds default inhibit rules; leaving them empty here keeps it simple.
+#     inhibit_rules: []
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Writing `match:` (deprecated) instead of `matchers:`.
+# - send_resolved: true -> extra POSTs (the webhook ignores them, but it is noise).
+# - Running `helm upgrade` WITHOUT the base values file: Prometheus settings reset to defaults.
+# =====================================================================

@@ -1,0 +1,76 @@
+# =====================================================================
+# FILE:        kubernetes/model-configs.yaml
+# PURPOSE:     Three kagent ModelConfigs, all free: Gemini (Google AI Studio free tier), Groq
+#              (OpenAI-compatible API, free tier) and Ollama (local model on your laptop).
+#              Agents reference one by name; switching models = editing one field.
+# SRS:         FR-AG-2, NFR-FREE-1, NFR-FREE-2, NFR-MAINT-2
+# MILESTONE:   M7
+# LEARN FIRST: kagent ModelConfig CRD (kagent.dev/v1alpha2), OpenAI-compatible APIs,
+#              host.k3d.internal (Free Ed. ch. 7 "kagent")
+# DEPENDS ON:  secrets kagent-gemini and kagent-groq (secrets.example.yaml), Ollama running on
+#              the host with a tool-calling model pulled (e.g. `ollama pull qwen2.5:7b`)
+# USED BY:     agents/*.yaml (spec.declarative.modelConfig), scripts/compare-models.sh
+# FUNCTIONS:
+#   ModelConfig gemini-free    provider Gemini, apiKeySecret kagent-gemini / GOOGLE_API_KEY
+#   ModelConfig groq-free      provider OpenAI + openAI.baseUrl https://api.groq.com/openai/v1
+#   ModelConfig ollama-local   provider Ollama, ollama.host http://host.k3d.internal:11434
+#     WHAT:  model name + provider + credentials.
+#     WHY:   three providers = a fallback when one free tier is rate-limited (429).
+#     EDGE:  REPLACE the model names below with models that are CURRENTLY free and support
+#            tool calling - free lineups change often. If the API rejects a field, run
+#            `kubectl explain modelconfig.spec` to see the schema of your kagent version.
+#     TEST:  kubectl get modelconfigs -n kagent; ask a question in the kagent UI per model.
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py kubernetes/model-configs.yaml
+#   kubectl apply -f kubernetes/model-configs.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# apiVersion: kagent.dev/v1alpha2
+# kind: ModelConfig
+# metadata:
+#   name: gemini-free
+#   namespace: kagent
+# spec:
+#   provider: Gemini
+#   # # A fast free-tier model with tool calling. Replace with a currently free one.
+#   model: gemini-2.5-flash
+#   apiKeySecret: kagent-gemini
+#   apiKeySecretKey: GOOGLE_API_KEY
+# ---
+# apiVersion: kagent.dev/v1alpha2
+# kind: ModelConfig
+# metadata:
+#   name: groq-free
+#   namespace: kagent
+# spec:
+#   # # Groq speaks the OpenAI API, so we use the OpenAI provider with a different base URL.
+#   provider: OpenAI
+#   model: llama-3.3-70b-versatile
+#   apiKeySecret: kagent-groq
+#   apiKeySecretKey: GROQ_API_KEY
+#   openAI:
+#     baseUrl: https://api.groq.com/openai/v1
+# ---
+# apiVersion: kagent.dev/v1alpha2
+# kind: ModelConfig
+# metadata:
+#   name: ollama-local
+#   namespace: kagent
+# spec:
+#   provider: Ollama
+#   # # Must be pulled on the host first: `ollama pull qwen2.5:7b`. Small models make more
+#   # # tool-calling mistakes - see docs/MODEL_COMPARISON.md.
+#   model: qwen2.5:7b
+#   ollama:
+#     # # host.k3d.internal resolves to your laptop from inside k3d containers.
+#     host: http://host.k3d.internal:11434
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Ollama listening on 127.0.0.1 only: start it with OLLAMA_HOST=0.0.0.0 so k3d can reach it.
+# - Secret key name mismatch (GEMINI_API_KEY vs GOOGLE_API_KEY) -> 401/403 from the provider.
+# - Picking a model without tool calling: the agent answers without ever calling Frugalia.
+# - Enabling billing on the Google project "to fix 429s" - that ends the free setup.
+# =====================================================================

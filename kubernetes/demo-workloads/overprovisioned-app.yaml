@@ -1,0 +1,60 @@
+# =====================================================================
+# FILE:        kubernetes/demo-workloads/overprovisioned-app.yaml
+# PURPOSE:     "checkout": an idle nginx that requests far more than it uses (1 CPU / 1Gi per
+#              replica, 2 replicas). The classic rightsizing example.
+# SRS:         FR-LAB-2, FR-RS-1 (acceptance demo)
+# MILESTONE:   M1
+# LEARN FIRST: requests vs actual usage (Study Guide ch. 5 "FinOps basics")
+# DEPENDS ON:  namespaces.yaml (demo)
+# USED BY:     analyze_rightsizing (expected detection), integration test, demo video
+# FUNCTIONS:
+#   Deployment checkout
+#     WHAT:  nginx:1.27-alpine x2, requests cpu 1 / memory 1Gi, no limits.
+#     EXPECTED FRUGALIA OUTPUT:
+#       analyze_rightsizing("demo") after >= 3 days: a row checkout/nginx with
+#       cpu_recommended 0.05 (50m floor - idle nginx uses ~1m) and mem_recommended 64Mi
+#       (floor), estimated saving ~ 50 USD/month - the top row of the table.
+#       (The unit test pins a slightly busier variant: p95 0.12 cores, p99 180Mi
+#       -> 150m / 256Mi, saving 44.21 USD.)
+#     EDGE:  needs 2 CPUs of requests free on standard-pool nodes; lower to 500m if Pending.
+#     TEST:  tests/integration/test_k3d_lab.py asserts "checkout" is in the report rows.
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py kubernetes/demo-workloads/overprovisioned-app.yaml
+#   kubectl apply -f kubernetes/demo-workloads/overprovisioned-app.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# apiVersion: apps/v1
+# kind: Deployment
+# metadata:
+#   name: checkout
+#   namespace: demo
+#   labels:
+#     app: checkout
+# spec:
+#   replicas: 2
+#   selector:
+#     matchLabels:
+#       app: checkout
+#   template:
+#     metadata:
+#       labels:
+#         app: checkout
+#     spec:
+#       containers:
+#         - name: nginx
+#           image: nginx:1.27-alpine
+#           ports:
+#             - containerPort: 80
+#           resources:
+#             requests:
+#               cpu: "1"       # uses ~1m when idle -> massively over-provisioned
+#               memory: 1Gi    # uses ~5-10Mi
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Adding a CPU limit "to be safe": not needed for the demo and hides nothing.
+# - Expecting results immediately: rightsizing skips deployments younger than 3 days
+#   (lower MIN_AGE_DAYS in .env for a quick local demo, then restore it).
+# =====================================================================

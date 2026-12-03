@@ -1,0 +1,62 @@
+# FILE: pyproject.toml  (LIVE - this is real configuration, not a reference block)
+# PURPOSE: Project metadata, dependencies and tool settings for Frugalia (Free Edition).
+#          `uv sync` reads this file, creates .venv/ and installs everything below.
+
+[project]
+name = "frugalia"
+version = "0.1.0"
+description = "Kubernetes-native AI FinOps assistant that runs entirely for free on a laptop."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    # MCP server framework: turns plain Python functions into MCP tools (Streamable HTTP).
+    "fastmcp",
+    # Official Kubernetes Python client: list pods/deployments/PVCs, patch deployments.
+    "kubernetes",
+    # The ONE HTTP library we use (sync): Prometheus and OpenCost REST calls.
+    "httpx",
+    # Typed data models for every tool result (validation + JSON schema for the LLM).
+    "pydantic",
+    # Settings class that reads environment variables and .env.
+    "pydantic-settings",
+    # Reads config/pricing.yaml, config/queries.yaml and tests/evals/cases.yaml.
+    "pyyaml",
+    # The alert webhook (AlertManager -> agent run) is a tiny FastAPI app.
+    "fastapi",
+    # ASGI server that runs the FastAPI webhook.
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = [
+    # Test runner (unit tests use monkeypatch only - no mocking frameworks).
+    "pytest",
+    # Linter + import sorter.
+    "ruff",
+    # Static type checker (used in CI from M9).
+    "mypy",
+    # Type stubs so mypy understands PyYAML.
+    "types-PyYAML",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/frugalia", "webhook"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+# RUF100 = "unused noqa". Reference blocks contain "# noqa: F401" inside commented-out code;
+# those markers only become meaningful after activation, so RUF100 would flag them today.
+extend-ignore = ["RUF100"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: needs the k3d lab (K3D=1)",
+    "eval: calls a real LLM (EVALS=1)",
+]

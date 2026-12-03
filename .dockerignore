@@ -1,0 +1,21 @@
+# Keep images small and secret-free: only pyproject, src/, webhook/ and config/ are needed.
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.git/
+.claude/
+docs/
+tests/
+kubernetes/
+infra/
+scripts/
+github-workflows-reference/
+audit.jsonl
+kubeconfig*
+*.bak

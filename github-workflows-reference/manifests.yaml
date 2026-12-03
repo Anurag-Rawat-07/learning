@@ -1,0 +1,56 @@
+# =====================================================================
+# FILE:        github-workflows-reference/manifests.yaml   (move to .github/workflows/ at M9)
+# PURPOSE:     Validates every Kubernetes manifest under kubernetes/ against the official
+#              schemas with kubeconform. CRDs (kagent, Prometheus Operator) have no schema in
+#              the default catalog, so -ignore-missing-schemas skips them instead of failing.
+# SRS:         NFR-MAINT-1, NFR-TEST-1
+# MILESTONE:   M9
+# LEARN FIRST: schema validation for YAML, kubeconform flags (Study Guide ch. 8 "CI/CD")
+# DEPENDS ON:  kubernetes/**/*.yaml (activated)
+# USED BY:     GitHub Actions
+# FUNCTIONS:
+#   job kubeconform
+#     WHAT:  download a pinned kubeconform release, run it with -strict -summary.
+#     EDGE:  secrets.example.yaml contains placeholders but is valid YAML - it passes.
+#            Helm values files (alertmanager-values.yaml) are not manifests -> excluded.
+#     TEST:  break an indent locally, push, the job fails with the file and line.
+# HOW TO ACTIVATE (M9):
+#   uv run python scripts/uncomment_reference.py github-workflows-reference/manifests.yaml
+#   mv github-workflows-reference/manifests.yaml .github/workflows/manifests.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# name: manifests
+#
+# on:
+#   push:
+#     branches: [main]
+#     paths: ["kubernetes/**"]
+#   pull_request:
+#     paths: ["kubernetes/**"]
+#
+# permissions:
+#   contents: read
+#
+# jobs:
+#   kubeconform:
+#     runs-on: ubuntu-latest
+#     env:
+#       KUBECONFORM_VERSION: v0.6.7
+#     steps:
+#       - uses: actions/checkout@v4
+#       - name: Install kubeconform
+#         run: |
+#           curl -sSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" | tar xz
+#           sudo mv kubeconform /usr/local/bin/
+#       - name: Validate manifests
+#         run: |
+#           find kubernetes -name '*.yaml' ! -name 'alertmanager-values.yaml' -print0 \
+#             | xargs -0 kubeconform -strict -summary -ignore-missing-schemas
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Validating files that are still commented out: they parse as empty and "pass". Activate first.
+# - Unpinned `latest` downloads: CI breaks on a new release with different flags.
+# =====================================================================

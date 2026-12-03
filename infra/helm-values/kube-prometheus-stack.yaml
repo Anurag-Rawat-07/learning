@@ -1,0 +1,57 @@
+# =====================================================================
+# FILE:        infra/helm-values/kube-prometheus-stack.yaml
+# PURPOSE:     Helm values for kube-prometheus-stack (release "prometheus", namespace
+#              "monitoring") tuned for k3d: scrapers for components k3s does not expose are
+#              disabled, retention is 7 days, and rules/ServiceMonitors from ANY release are
+#              picked up (so our PrometheusRule and OpenCost's ServiceMonitor work).
+# SRS:         FR-DATA-2, FR-LAB-1, NFR-FREE-1
+# MILESTONE:   M1
+# LEARN FIRST: Prometheus Operator CRDs (ServiceMonitor, PrometheusRule), Helm values
+#              (Study Guide ch. 4; Free Ed. ch. 2)
+# DEPENDS ON:  helm repo prometheus-community
+# USED BY:     scripts/lab-up.sh (helm upgrade --install prometheus ... -f this file)
+# FUNCTIONS:
+#   kubeEtcd/kubeControllerManager/kubeScheduler/kubeProxy.enabled: false
+#     WHY:   k3s embeds these in one process; scraping them fails and creates noisy alerts.
+#   grafana.adminPassword: admin
+#     WHY:   local lab only, never exposed. Change it if you expose Grafana.
+#   prometheus.prometheusSpec.retention: 7d
+#     WHY:   enough for 7-day percentiles; keeps disk usage small on a laptop.
+#   *SelectorNilUsesHelmValues: false
+#     WHY:   otherwise Prometheus only selects rules/monitors labelled release=prometheus.
+#     TEST:  Prometheus UI -> Status -> Targets: kube-state-metrics, kubelet/cadvisor UP.
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py infra/helm-values/kube-prometheus-stack.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# kubeEtcd:
+#   enabled: false
+# kubeControllerManager:
+#   enabled: false
+# kubeScheduler:
+#   enabled: false
+# kubeProxy:
+#   enabled: false
+#
+# grafana:
+#   adminPassword: admin  # lab only
+#
+# prometheus:
+#   prometheusSpec:
+#     retention: 7d
+#     ruleSelectorNilUsesHelmValues: false
+#     serviceMonitorSelectorNilUsesHelmValues: false
+#     podMonitorSelectorNilUsesHelmValues: false
+#     resources:
+#       requests:
+#         cpu: 200m
+#         memory: 512Mi
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - A release name other than "prometheus": service names change and every URL in this repo breaks.
+# - Leaving ruleSelectorNilUsesHelmValues true: frugalia-rules is silently ignored.
+# - Retention 30d on a laptop: disk fills up and Prometheus crash-loops.
+# =====================================================================

@@ -1,0 +1,132 @@
+# =====================================================================
+# FILE:        kubernetes/frugalia-mcp.yaml
+# PURPOSE:     Runs our MCP server in the cluster: a single-replica Deployment using the
+#              locally built image frugalia-mcp:0.1.0, configured entirely through env vars and
+#              a ConfigMap, plus a ClusterIP Service on port 8000 that kagent connects to.
+# SRS:         FR-MCP-1, NFR-SEC-1, NFR-SEC-2, NFR-SEC-3, NFR-MAINT-2
+# MILESTONE:   M6
+# LEARN FIRST: Deployment/Service basics, env from Secret, ConfigMap volumes, emptyDir,
+#              securityContext, readiness probes (Study Guide ch. 2; Free Ed. ch. 6)
+# DEPENDS ON:  Dockerfile (image), rbac.yaml (ServiceAccount frugalia-mcp), Secret
+#              frugalia-secrets, ConfigMap frugalia-config (created by `make deploy` from config/)
+# USED BY:     remote-mcp-servers.yaml (frugalia-mcp RemoteMCPServer URL)
+# FUNCTIONS:
+#   Deployment frugalia-mcp
+#     WHAT:  1 replica, port 8000, requests 100m/256Mi, memory limit 256Mi, non-root,
+#            readiness = TCP connect on 8000.
+#     WHY:   Settings fields map 1:1 to env vars (PROMETHEUS_URL ...), so no code change per env.
+#            The ConfigMap is mounted over /app/config so prices/queries change without rebuilds.
+#            The audit log goes to an emptyDir at /data (lost on pod restart - fine for the lab;
+#            use a PVC if you want to keep it).
+#     EDGE:  imagePullPolicy IfNotPresent + `k3d image import` -> no registry needed.
+#     TEST:  kubectl -n kagent rollout status deploy/frugalia-mcp; port-forward 8000 and list tools.
+#   Service frugalia-mcp   ClusterIP 8000 -> 8000.
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py kubernetes/frugalia-mcp.yaml
+#   make build import deploy
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# apiVersion: apps/v1
+# kind: Deployment
+# metadata:
+#   name: frugalia-mcp
+#   namespace: kagent
+#   labels:
+#     app: frugalia-mcp
+# spec:
+#   replicas: 1
+#   selector:
+#     matchLabels:
+#       app: frugalia-mcp
+#   template:
+#     metadata:
+#       labels:
+#         app: frugalia-mcp
+#     spec:
+#       serviceAccountName: frugalia-mcp
+#       securityContext:
+#         runAsNonRoot: true
+#         runAsUser: 10001
+#         seccompProfile:
+#           type: RuntimeDefault
+#       containers:
+#         - name: frugalia-mcp
+#           image: frugalia-mcp:0.1.0
+#           imagePullPolicy: IfNotPresent
+#           ports:
+#             - containerPort: 8000
+#               name: mcp
+#           env:
+#             # # In-cluster DNS names of Prometheus (kube-prometheus-stack release "prometheus")
+#             # # and OpenCost. Field names of Settings, upper-cased.
+#             - name: PROMETHEUS_URL
+#               value: http://prometheus-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090
+#             - name: OPENCOST_URL
+#               value: http://opencost.opencost.svc.cluster.local:9003
+#             - name: PROTECTED_NAMESPACES
+#               value: kube-system,monitoring,kagent,opencost
+#             - name: PRICING_FILE
+#               value: /app/config/pricing.yaml
+#             - name: QUERIES_FILE
+#               value: /app/config/queries.yaml
+#             - name: AUDIT_LOG_PATH
+#               value: /data/audit.jsonl
+#             - name: APPROVAL_SECRET
+#               valueFrom:
+#                 secretKeyRef:
+#                   name: frugalia-secrets
+#                   key: approval-secret
+#           resources:
+#             requests:
+#               cpu: 100m
+#               memory: 256Mi
+#             limits:
+#               memory: 256Mi  # no CPU limit on purpose (avoids throttling); memory limit avoids node OOM
+#           readinessProbe:
+#             tcpSocket:
+#               port: 8000
+#             initialDelaySeconds: 5
+#             periodSeconds: 10
+#           securityContext:
+#             allowPrivilegeEscalation: false
+#             readOnlyRootFilesystem: true
+#             capabilities:
+#               drop: [ALL]
+#           volumeMounts:
+#             - name: config
+#               mountPath: /app/config
+#               readOnly: true
+#             - name: data
+#               mountPath: /data
+#       volumes:
+#         - name: config
+#           configMap:
+#             name: frugalia-config
+#         - name: data
+#           emptyDir: {}
+# ---
+# apiVersion: v1
+# kind: Service
+# metadata:
+#   name: frugalia-mcp
+#   namespace: kagent
+#   labels:
+#     app: frugalia-mcp
+# spec:
+#   type: ClusterIP
+#   selector:
+#     app: frugalia-mcp
+#   ports:
+#     - name: mcp
+#       port: 8000
+#       targetPort: 8000
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - imagePullPolicy Always with a local image -> ErrImagePull (there is no registry).
+# - Forgetting the ConfigMap: the pod starts but the first tool call fails with FileNotFoundError.
+# - readOnlyRootFilesystem without the /data emptyDir: audit_log() fails with "Read-only file system".
+# - HTTP readiness probe on /mcp: it expects MCP POSTs; a TCP probe is simpler and reliable.
+# =====================================================================

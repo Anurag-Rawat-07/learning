@@ -1,0 +1,60 @@
+# =====================================================================
+# FILE:        infra/helm-values/opencost.yaml
+# PURPOSE:     Helm values for OpenCost (namespace "opencost"): read metrics from our in-cluster
+#              Prometheus, use CUSTOM pricing identical to config/pricing.yaml, expose its own
+#              metrics via a ServiceMonitor, and enable the built-in MCP server (port 8081).
+# SRS:         FR-DATA-4, FR-CE-1, NFR-FREE-1 (replaces BigQuery billing export - ADR-002)
+# MILESTONE:   M2
+# LEARN FIRST: OpenCost architecture, custom pricing, cost allocation by request vs usage
+#              (Free Ed. ch. 3 "OpenCost")
+# DEPENDS ON:  kube-prometheus-stack (service prometheus-kube-prometheus-prometheus:9090)
+# USED BY:     scripts/lab-up.sh (helm upgrade --install opencost ... -f this file)
+# FUNCTIONS:
+#   opencost.customPricing.costModel
+#     WHAT:  CPU 0.031611, spotCPU 0.006655, RAM 0.004237, spotRAM 0.000892 (per hour),
+#            storage 0.00005479 (per GB-HOUR = 0.04 / 730).
+#     WHY:   must equal config/pricing.yaml so Frugalia's estimates match OpenCost (NFR-ACC-1).
+#     EDGE:  OpenCost expects string values in some versions - quoting them is always safe.
+#   opencost.mcp.enabled: true   -> MCP server on 8081 (used by opencost-mcp RemoteMCPServer).
+#     TEST:  curl "localhost:9003/allocation/compute?window=1d&aggregate=namespace" after port-forward.
+#   NOTE:  key names move between chart versions. VERIFY with
+#          `helm show values opencost/opencost | less` before installing.
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py infra/helm-values/opencost.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# opencost:
+#   exporter:
+#     defaultClusterId: frugalia-k3d
+#   prometheus:
+#     internal:
+#       enabled: true
+#       namespaceName: monitoring
+#       serviceName: prometheus-kube-prometheus-prometheus
+#       port: 9090
+#   metrics:
+#     serviceMonitor:
+#       enabled: true
+#   customPricing:
+#     enabled: true
+#     provider: custom
+#     costModel:
+#       description: Frugalia lab prices (illustrative) - keep equal to config/pricing.yaml
+#       CPU: "0.031611"
+#       spotCPU: "0.006655"
+#       RAM: "0.004237"
+#       spotRAM: "0.000892"
+#       storage: "0.00005479"  # per GB-hour (0.04 USD per GB-month / 730)
+#   mcp:
+#     enabled: true
+#   ui:
+#     enabled: true
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Storage price per month here: OpenCost wants per hour -> storage looks 730x too expensive.
+# - Wrong Prometheus service name: OpenCost UI shows all zeros (see docs/RUNBOOK.md).
+# - Forgetting to update config/pricing.yaml when changing a price here.
+# =====================================================================

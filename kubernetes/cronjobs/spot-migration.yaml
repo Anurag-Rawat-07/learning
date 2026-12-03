@@ -1,0 +1,68 @@
+# =====================================================================
+# FILE:        kubernetes/cronjobs/spot-migration.yaml
+# PURPOSE:     Every evening at 22:00 India time, start the frugalia-spot agent for the demo
+#              namespace and post spot-candidate findings to Slack. It REPORTS candidates; the
+#              name "migration" refers to the workflow, nothing is moved automatically.
+# SRS:         FR-AUTO-1, FR-AUTO-2, NFR-FREE-2
+# MILESTONE:   M8
+# LEARN FIRST: see kubernetes/cronjobs/node-utilization.yaml (same structure)
+# DEPENDS ON:  kagent-cmd image, rbac.yaml (frugalia-invoker), agents/frugalia-spot.yaml
+# USED BY:     CronJob controller; manual: kubectl create job -n kagent --from=cronjob/frugalia-spot-migration manual-spot-1
+# FUNCTIONS:
+#   CronJob frugalia-spot-migration
+#     WHAT:  "0 22 * * *" Asia/Kolkata -> kagent invoke --agent frugalia-spot.
+#     EDGE:  same limits as node-utilization.yaml.
+#     TEST:  manual job; Slack report lists web-frontend as a candidate.
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py kubernetes/cronjobs/spot-migration.yaml
+#   kubectl apply -f kubernetes/cronjobs/spot-migration.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# apiVersion: batch/v1
+# kind: CronJob
+# metadata:
+#   name: frugalia-spot-migration
+#   namespace: kagent
+# spec:
+#   schedule: "0 22 * * *"
+#   timeZone: "Asia/Kolkata"
+#   concurrencyPolicy: Forbid
+#   startingDeadlineSeconds: 600
+#   successfulJobsHistoryLimit: 3
+#   failedJobsHistoryLimit: 3
+#   jobTemplate:
+#     spec:
+#       backoffLimit: 1
+#       activeDeadlineSeconds: 1800
+#       ttlSecondsAfterFinished: 86400
+#       template:
+#         spec:
+#           serviceAccountName: frugalia-invoker
+#           restartPolicy: Never
+#           containers:
+#             - name: invoke
+#               image: frugalia/kagent-cmd:0.1.0
+#               imagePullPolicy: IfNotPresent
+#               args:
+#                 - invoke
+#                 - --agent
+#                 - frugalia-spot
+#                 - --task
+#                 - "Run the nightly spot-candidate report for namespace demo and post it to Slack."
+#               env:
+#                 - name: KAGENT_URL  # VERIFY name/port (see node-utilization.yaml)
+#                   value: http://kagent-controller.kagent.svc.cluster.local:8083
+#               resources:
+#                 requests:
+#                   cpu: 10m
+#                   memory: 32Mi
+#                 limits:
+#                   memory: 64Mi
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Reading "migration" as permission to move pods: the spot agent is read-only.
+# - Forgetting that the spot agent needs check_nodepool_types to find the spot-pool label.
+# =====================================================================

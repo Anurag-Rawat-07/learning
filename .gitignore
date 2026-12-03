@@ -1,0 +1,19 @@
+# Secrets - never commit
+.env
+kubeconfig*
+
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Runtime output
+audit.jsonl
+
+# Backups made by scripts/uncomment_reference.py
+*.bak
+
+# NOTE: docs/reference/*.pdf is intentionally NOT ignored (the SRS and guides are kept in git).

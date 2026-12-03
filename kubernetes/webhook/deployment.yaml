@@ -1,0 +1,92 @@
+# =====================================================================
+# FILE:        kubernetes/webhook/deployment.yaml
+# PURPOSE:     Runs the alert webhook (webhook/main.py) as a single-replica Deployment with a
+#              ClusterIP Service named alert-webhook on port 8080, which AlertManager calls.
+# SRS:         FR-AUTO-3, NFR-SEC-3
+# MILESTONE:   M8
+# LEARN FIRST: Deployment + Service, HTTP readiness probes, why replicas: 1 here
+#              (Free Ed. ch. 8 "Automation")
+# DEPENDS ON:  webhook/Dockerfile (image frugalia-webhook:0.1.0), rbac.yaml (frugalia-invoker)
+# USED BY:     prometheus-alerts/alertmanager-values.yaml (receiver URL)
+# FUNCTIONS:
+#   Deployment alert-webhook
+#     WHAT:  1 replica, port 8080, readiness GET /healthz, non-root, small requests.
+#     WHY:   replicas MUST be 1: deduplication state (seen_recently) lives in memory.
+#     EDGE:  KAGENT_URL must point at the kagent controller (verify name/port).
+#     TEST:  kubectl -n kagent port-forward svc/alert-webhook 8080 && curl localhost:8080/healthz
+#   Service alert-webhook   ClusterIP 8080.
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py kubernetes/webhook/deployment.yaml
+#   kubectl apply -f kubernetes/webhook/deployment.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# apiVersion: apps/v1
+# kind: Deployment
+# metadata:
+#   name: alert-webhook
+#   namespace: kagent
+#   labels:
+#     app: alert-webhook
+# spec:
+#   replicas: 1  # in-memory dedupe -> exactly one replica
+#   selector:
+#     matchLabels:
+#       app: alert-webhook
+#   template:
+#     metadata:
+#       labels:
+#         app: alert-webhook
+#     spec:
+#       serviceAccountName: frugalia-invoker
+#       securityContext:
+#         runAsNonRoot: true
+#         runAsUser: 10001
+#         seccompProfile:
+#           type: RuntimeDefault
+#       containers:
+#         - name: webhook
+#           image: frugalia-webhook:0.1.0
+#           imagePullPolicy: IfNotPresent
+#           ports:
+#             - containerPort: 8080
+#               name: http
+#           env:
+#             - name: KAGENT_URL  # VERIFY the CLI's env var name and the controller service/port
+#               value: http://kagent-controller.kagent.svc.cluster.local:8083
+#           readinessProbe:
+#             httpGet:
+#               path: /healthz
+#               port: 8080
+#             periodSeconds: 10
+#           resources:
+#             requests:
+#               cpu: 20m
+#               memory: 96Mi
+#             limits:
+#               memory: 192Mi
+#           securityContext:
+#             allowPrivilegeEscalation: false
+#             capabilities:
+#               drop: [ALL]
+# ---
+# apiVersion: v1
+# kind: Service
+# metadata:
+#   name: alert-webhook
+#   namespace: kagent
+# spec:
+#   selector:
+#     app: alert-webhook
+#   ports:
+#     - name: http
+#       port: 8080
+#       targetPort: 8080
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Scaling to 2 replicas: duplicate agent runs (each replica dedupes separately).
+# - Service name not "alert-webhook": AlertManager's URL no longer resolves.
+# - Memory limit too low: the kagent CLI subprocess also counts against the container's memory.
+# =====================================================================

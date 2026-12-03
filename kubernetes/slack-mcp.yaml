@@ -1,0 +1,95 @@
+# =====================================================================
+# FILE:        kubernetes/slack-mcp.yaml
+# PURPOSE:     Runs an open-source Slack MCP server so agents can post their reports to a
+#              channel in a FREE Slack workspace. Credentials come from the
+#              slack-mcp-credentials Secret.
+# SRS:         FR-NOT-1, FR-NOT-2, NFR-FREE-1, NFR-SEC-2
+# MILESTONE:   M8
+# LEARN FIRST: Slack app tokens (xoxp user token vs xoxb bot token, scopes chat:write),
+#              running third-party MCP servers (Free Ed. ch. 8 "Slack")
+# DEPENDS ON:  Secret slack-mcp-credentials (secrets.example.yaml)
+# USED BY:     remote-mcp-servers.yaml (slack-mcp), every reporter agent
+# FUNCTIONS:
+#   Deployment slack-mcp / Service slack-mcp (port 13080)
+#     WHAT:  one container of the Slack MCP server, env from the Secret.
+#     WHY:   reuse a maintained server instead of writing Slack code ourselves.
+#     EDGE:  FOLLOW THAT PROJECT'S README for: the image name and tag, the env var names, the
+#            transport flag (sse / http), the port, and the env var that enables posting
+#            messages (posting is often disabled by default for safety). The values below are
+#            examples from a popular open-source server (korotovsky/slack-mcp-server) - verify.
+#     TEST:  ask the agent in the kagent UI: "post 'hello from frugalia' to the channel".
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py kubernetes/slack-mcp.yaml
+#   kubectl apply -f kubernetes/slack-mcp.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# apiVersion: apps/v1
+# kind: Deployment
+# metadata:
+#   name: slack-mcp
+#   namespace: kagent
+#   labels:
+#     app: slack-mcp
+# spec:
+#   replicas: 1
+#   selector:
+#     matchLabels:
+#       app: slack-mcp
+#   template:
+#     metadata:
+#       labels:
+#         app: slack-mcp
+#     spec:
+#       securityContext:
+#         runAsNonRoot: true
+#         runAsUser: 10001
+#       containers:
+#         - name: slack-mcp
+#           # # VERIFY image + tag in the project's README and pin a version (not latest).
+#           image: ghcr.io/korotovsky/slack-mcp-server:latest
+#           args: ["--transport", "sse"]
+#           ports:
+#             - containerPort: 13080
+#           env:
+#             - name: SLACK_MCP_XOXP_TOKEN
+#               valueFrom:
+#                 secretKeyRef:
+#                   name: slack-mcp-credentials
+#                   key: SLACK_MCP_XOXP_TOKEN
+#             # # Allow posting ONLY to our channel (check the exact variable name in the README).
+#             - name: SLACK_MCP_ADD_MESSAGE_TOOL
+#               valueFrom:
+#                 secretKeyRef:
+#                   name: slack-mcp-credentials
+#                   key: SLACK_CHANNEL_ID
+#             - name: SLACK_MCP_HOST
+#               value: 0.0.0.0
+#             - name: SLACK_MCP_PORT
+#               value: "13080"
+#           resources:
+#             requests:
+#               cpu: 50m
+#               memory: 64Mi
+#             limits:
+#               memory: 128Mi
+# ---
+# apiVersion: v1
+# kind: Service
+# metadata:
+#   name: slack-mcp
+#   namespace: kagent
+# spec:
+#   selector:
+#     app: slack-mcp
+#   ports:
+#     - port: 13080
+#       targetPort: 13080
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Enabling posting to ALL channels: restrict it to the Frugalia channel id.
+# - Using a token from a paid/company workspace: create a free workspace for the lab.
+# - Mismatched port between args/env, Service and remote-mcp-servers.yaml.
+# =====================================================================

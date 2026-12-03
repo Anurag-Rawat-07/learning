@@ -1,0 +1,69 @@
+# =====================================================================
+# FILE:        kubernetes/remote-mcp-servers.yaml
+# PURPOSE:     Tells kagent where the three MCP servers live: our frugalia-mcp, OpenCost's
+#              built-in MCP server and the Slack MCP server. Agents then pick tools from them
+#              by name (agents/*.yaml).
+# SRS:         FR-MCP-1, FR-AG-3, FR-NOT-1, FR-DATA-4
+# MILESTONE:   M6 (frugalia-mcp), M7 (opencost-mcp), M8 (slack-mcp)
+# LEARN FIRST: kagent RemoteMCPServer CRD, MCP transports (Streamable HTTP vs SSE),
+#              cluster DNS names <svc>.<ns>.svc.cluster.local (Free Ed. ch. 7)
+# DEPENDS ON:  frugalia-mcp.yaml (Service frugalia-mcp:8000), OpenCost Helm install with
+#              mcp.enabled (port 8081), slack-mcp.yaml (Service slack-mcp)
+# USED BY:     agents/*.yaml (tools[].mcpServer.name)
+# FUNCTIONS:
+#   RemoteMCPServer frugalia-mcp   url http://frugalia-mcp.kagent.svc.cluster.local:8000/mcp,
+#                                  protocol STREAMABLE_HTTP
+#   RemoteMCPServer opencost-mcp   url http://opencost.opencost.svc.cluster.local:8081 (+ path)
+#     EDGE:  VERIFY the path (/mcp or /) and protocol for your OpenCost version:
+#            kubectl -n opencost port-forward svc/opencost 8081 and try an MCP client.
+#   RemoteMCPServer slack-mcp      url of the Slack MCP Service; protocol per that project's README
+#     WHAT/WHY: each object = one MCP connection kagent opens; kagent discovers the tool list.
+#     TEST:  kubectl get remotemcpservers -n kagent -o wide (status shows discovered tools).
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py kubernetes/remote-mcp-servers.yaml
+#   kubectl apply -f kubernetes/remote-mcp-servers.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# apiVersion: kagent.dev/v1alpha2
+# kind: RemoteMCPServer
+# metadata:
+#   name: frugalia-mcp
+#   namespace: kagent
+# spec:
+#   description: Frugalia FinOps tools (rightsizing, zombies, spot, bin-packing, safe patching)
+#   protocol: STREAMABLE_HTTP
+#   url: http://frugalia-mcp.kagent.svc.cluster.local:8000/mcp
+#   timeout: 60s
+# ---
+# apiVersion: kagent.dev/v1alpha2
+# kind: RemoteMCPServer
+# metadata:
+#   name: opencost-mcp
+#   namespace: kagent
+# spec:
+#   description: OpenCost built-in MCP server (allocation and asset costs)
+#   protocol: STREAMABLE_HTTP
+#   # # VERIFY the path for your OpenCost version (it may need /mcp appended).
+#   url: http://opencost.opencost.svc.cluster.local:8081
+#   timeout: 60s
+# ---
+# apiVersion: kagent.dev/v1alpha2
+# kind: RemoteMCPServer
+# metadata:
+#   name: slack-mcp
+#   namespace: kagent
+# spec:
+#   description: Post reports to the Frugalia Slack channel (free workspace)
+#   # # Many Slack MCP servers expose SSE at /sse; check the project's README.
+#   protocol: SSE
+#   url: http://slack-mcp.kagent.svc.cluster.local:13080/sse
+#   timeout: 30s
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Forgetting /mcp on the frugalia-mcp URL: FastMCP serves Streamable HTTP at /mcp.
+# - Using localhost URLs: kagent runs in the cluster; use the Service DNS name.
+# - Wrong protocol (SSE vs STREAMABLE_HTTP): kagent connects but discovers zero tools.
+# =====================================================================

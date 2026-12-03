@@ -1,0 +1,67 @@
+# =====================================================================
+# FILE:        kubernetes/cronjobs/rightsizing-audit.yaml
+# PURPOSE:     Every evening at 21:00 India time, start the frugalia-rightsizing agent for the
+#              demo namespace and post the rightsizing report to Slack.
+# SRS:         FR-AUTO-1, FR-AUTO-2, NFR-FREE-2
+# MILESTONE:   M8
+# LEARN FIRST: see kubernetes/cronjobs/node-utilization.yaml (same structure)
+# DEPENDS ON:  kagent-cmd image, rbac.yaml (frugalia-invoker), agents/frugalia-rightsizing.yaml
+# USED BY:     CronJob controller; manual: kubectl create job -n kagent --from=cronjob/frugalia-rightsizing-audit manual-rs-1
+# FUNCTIONS:
+#   CronJob frugalia-rightsizing-audit
+#     WHAT:  "0 21 * * *" Asia/Kolkata -> kagent invoke --agent frugalia-rightsizing.
+#     EDGE:  same limits as node-utilization.yaml (Forbid, 600 s, backoff 1, 30 min, ttl 1 day).
+#     TEST:  manual job; a report appears in Slack listing checkout and report-worker.
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py kubernetes/cronjobs/rightsizing-audit.yaml
+#   kubectl apply -f kubernetes/cronjobs/rightsizing-audit.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# apiVersion: batch/v1
+# kind: CronJob
+# metadata:
+#   name: frugalia-rightsizing-audit
+#   namespace: kagent
+# spec:
+#   schedule: "0 21 * * *"
+#   timeZone: "Asia/Kolkata"
+#   concurrencyPolicy: Forbid
+#   startingDeadlineSeconds: 600
+#   successfulJobsHistoryLimit: 3
+#   failedJobsHistoryLimit: 3
+#   jobTemplate:
+#     spec:
+#       backoffLimit: 1
+#       activeDeadlineSeconds: 1800
+#       ttlSecondsAfterFinished: 86400
+#       template:
+#         spec:
+#           serviceAccountName: frugalia-invoker
+#           restartPolicy: Never
+#           containers:
+#             - name: invoke
+#               image: frugalia/kagent-cmd:0.1.0
+#               imagePullPolicy: IfNotPresent
+#               args:
+#                 - invoke
+#                 - --agent
+#                 - frugalia-rightsizing
+#                 - --task
+#                 - "Run the nightly rightsizing audit for namespace demo (lookback 7 days) and post the report to Slack."
+#               env:
+#                 - name: KAGENT_URL  # VERIFY name/port (see node-utilization.yaml)
+#                   value: http://kagent-controller.kagent.svc.cluster.local:8083
+#               resources:
+#                 requests:
+#                   cpu: 10m
+#                   memory: 32Mi
+#                 limits:
+#                   memory: 64Mi
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Asking for lookback 30 days on a 2-day-old lab: results are skipped as "too young".
+# - Running all four audits at the same minute: free-tier rate limits (429) hit at once.
+# =====================================================================

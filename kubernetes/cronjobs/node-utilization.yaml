@@ -1,0 +1,78 @@
+# =====================================================================
+# FILE:        kubernetes/cronjobs/node-utilization.yaml
+# PURPOSE:     Every evening at 20:00 India time, start the frugalia-binpacking agent so a node
+#              utilization report lands in Slack. One agent run per day keeps free-tier usage low.
+# SRS:         FR-AUTO-1, FR-AUTO-2, NFR-FREE-2
+# MILESTONE:   M8
+# LEARN FIRST: CronJob fields (schedule, timeZone, concurrencyPolicy, startingDeadlineSeconds),
+#              Job fields (backoffLimit, activeDeadlineSeconds, ttlSecondsAfterFinished)
+#              (Study Guide ch. 2; Free Ed. ch. 8 "Automation")
+# DEPENDS ON:  kagent-cmd/Dockerfile (image frugalia/kagent-cmd:0.1.0), rbac.yaml
+#              (frugalia-invoker), agents/frugalia-binpacking.yaml
+# USED BY:     Kubernetes CronJob controller; manual run:
+#              kubectl create job -n kagent --from=cronjob/frugalia-node-utilization manual-binpacking-1
+# FUNCTIONS:
+#   CronJob frugalia-node-utilization
+#     WHAT:  "0 20 * * *" timeZone Asia/Kolkata -> `kagent invoke --agent frugalia-binpacking --task ...`.
+#     WHY:   staggered 1 hour apart from the other three jobs -> no burst against rate limits.
+#     EDGE:  Forbid = never two runs at once; startingDeadlineSeconds 600 = skip if the laptop
+#            was asleep for >10 min past 20:00; backoffLimit 1 = at most one retry;
+#            activeDeadlineSeconds 1800 = kill after 30 min; ttl 86400 = clean up after a day.
+#     TEST:  manual job (command above) then kubectl logs -n kagent job/manual-binpacking-1.
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py kubernetes/cronjobs/node-utilization.yaml
+#   kubectl apply -f kubernetes/cronjobs/node-utilization.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# apiVersion: batch/v1
+# kind: CronJob
+# metadata:
+#   name: frugalia-node-utilization
+#   namespace: kagent
+# spec:
+#   schedule: "0 20 * * *"
+#   timeZone: "Asia/Kolkata"
+#   concurrencyPolicy: Forbid
+#   startingDeadlineSeconds: 600
+#   successfulJobsHistoryLimit: 3
+#   failedJobsHistoryLimit: 3
+#   jobTemplate:
+#     spec:
+#       backoffLimit: 1
+#       activeDeadlineSeconds: 1800
+#       ttlSecondsAfterFinished: 86400
+#       template:
+#         spec:
+#           serviceAccountName: frugalia-invoker
+#           restartPolicy: Never
+#           containers:
+#             - name: invoke
+#               image: frugalia/kagent-cmd:0.1.0
+#               imagePullPolicy: IfNotPresent
+#               # # args (not command) so the image's ENTRYPOINT "kagent" is kept.
+#               args:
+#                 - invoke
+#                 - --agent
+#                 - frugalia-binpacking
+#                 - --task
+#                 - "Run the nightly bin-packing report for the whole cluster and post it to Slack."
+#               env:
+#                 # # Where the CLI finds the kagent controller. VERIFY the variable name, service
+#                 # # name and port with `kagent --help` and `kubectl get svc -n kagent`.
+#                 - name: KAGENT_URL
+#                   value: http://kagent-controller.kagent.svc.cluster.local:8083
+#               resources:
+#                 requests:
+#                   cpu: 10m
+#                   memory: 32Mi
+#                 limits:
+#                   memory: 64Mi
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Omitting timeZone: the schedule runs in the controller's time zone (UTC on k3d).
+# - restartPolicy OnFailure + backoffLimit: can retry many LLM calls; use Never + backoffLimit 1.
+# - Scheduling every hour "for testing" and forgetting it: quota gone by noon.
+# =====================================================================

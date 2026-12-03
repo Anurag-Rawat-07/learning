@@ -1,0 +1,58 @@
+# =====================================================================
+# FILE:        github-workflows-reference/security.yaml   (move to .github/workflows/ at M9)
+# PURPOSE:     Free security scanning with Trivy in filesystem mode: known vulnerabilities in
+#              dependencies (vuln), committed secrets (secret) and Kubernetes/Dockerfile
+#              misconfigurations (misconfig). Runs on pushes, PRs and weekly.
+# SRS:         NFR-SEC-2, NFR-SEC-3
+# MILESTONE:   M9
+# LEARN FIRST: SCA vs secret scanning vs IaC scanning; pinning actions (Study Guide ch. 8)
+# DEPENDS ON:  the repository content
+# USED BY:     GitHub Actions
+# FUNCTIONS:
+#   job trivy
+#     WHAT:  aquasecurity/trivy-action (pinned version) scan-type fs, scanners vuln,secret,misconfig,
+#            severity HIGH,CRITICAL, exit-code 1.
+#     WHY:   catches an accidentally committed key before it spreads.
+#     EDGE:  findings you accept go into a .trivyignore file with a comment explaining why.
+#            Pin the action to a release tag (or better, a commit SHA) - check the latest
+#            release on the action's GitHub page when activating.
+#     TEST:  commit a fake "AIza..." string on a branch -> the job fails (then remove it).
+# HOW TO ACTIVATE (M9):
+#   uv run python scripts/uncomment_reference.py github-workflows-reference/security.yaml
+#   mv github-workflows-reference/security.yaml .github/workflows/security.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# name: security
+#
+# on:
+#   push:
+#     branches: [main]
+#   pull_request:
+#   schedule:
+#     - cron: "0 3 * * 1"  # Mondays 03:00 UTC: new CVEs appear even when code does not change
+#
+# permissions:
+#   contents: read
+#
+# jobs:
+#   trivy:
+#     runs-on: ubuntu-latest
+#     steps:
+#       - uses: actions/checkout@v4
+#       - name: Trivy filesystem scan
+#         uses: aquasecurity/trivy-action@0.28.0  # pinned; update deliberately
+#         with:
+#           scan-type: fs
+#           scan-ref: .
+#           scanners: vuln,secret,misconfig
+#           severity: HIGH,CRITICAL
+#           ignore-unfixed: true
+#           exit-code: "1"
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - `@master` for the action: a compromised upstream runs in your CI. Pin it.
+# - Silencing findings by lowering severity instead of fixing or documenting them.
+# =====================================================================

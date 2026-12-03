@@ -1,0 +1,140 @@
+# =====================================================================
+# FILE:        kubernetes/rbac.yaml
+# PURPOSE:     Least-privilege identities. frugalia-mcp may READ the objects its tools need,
+#              cluster-wide, and may PATCH Deployments ONLY in namespace `demo`. There is no
+#              `delete` verb anywhere. frugalia-invoker is the identity of the CronJobs and the
+#              alert webhook that start agent runs.
+# SRS:         NFR-SEC-1, NFR-SEC-2, FR-RM-2
+# MILESTONE:   M6 (frugalia-mcp), M8 (frugalia-invoker)
+# LEARN FIRST: ServiceAccount, Role vs ClusterRole, RoleBinding vs ClusterRoleBinding, verbs,
+#              `kubectl auth can-i --as=system:serviceaccount:...` (Study Guide ch. 7)
+# DEPENDS ON:  namespaces.yaml
+# USED BY:     frugalia-mcp.yaml (serviceAccountName frugalia-mcp), webhook/deployment.yaml and
+#              cronjobs/*.yaml (frugalia-invoker), scripts/rbac-check.sh
+# FUNCTIONS:
+#   ServiceAccount frugalia-mcp (ns kagent)
+#   ClusterRole frugalia-read + ClusterRoleBinding
+#     WHAT:  get/list/watch on pods, services, endpoints, PVCs, PVs, nodes, namespaces;
+#            apps deployments/replicasets/statefulsets; get/list PDBs and EndpointSlices.
+#     WHY:   the read-only tools scan all non-protected namespaces.
+#     EDGE:  secrets and configmaps are deliberately NOT readable.
+#     TEST:  scripts/rbac-check.sh: can-i list pods -A = yes; get secrets = no.
+#   Role frugalia-patch + RoleBinding (ns demo)
+#     WHAT:  apps/deployments verb `patch` only. Not get/update/delete.
+#     WHY:   second barrier behind apply_resource_patch's own checks (ADR-004).
+#     TEST:  rbac-check.sh: patch deployments -n demo = yes; -n default = no; delete = no.
+#   ServiceAccount frugalia-invoker + Role kagent-invoker (ns kagent)
+#     WHAT:  identity for CronJobs/webhook. The kagent CLI talks to the kagent controller's
+#            HTTP API, which (depending on version) may not use Kubernetes RBAC at all. The Role
+#            below grants read on kagent Agents only as a safe placeholder.
+#     EDGE:  CHECK THE KAGENT DOCS for what `kagent invoke` needs from inside a pod and adjust.
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py kubernetes/rbac.yaml
+#   kubectl apply -f kubernetes/rbac.yaml && bash scripts/rbac-check.sh
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# apiVersion: v1
+# kind: ServiceAccount
+# metadata:
+#   name: frugalia-mcp
+#   namespace: kagent
+# ---
+# # # Cluster-wide READ access for the analysis tools. No secrets, no configmaps, no write verbs.
+# apiVersion: rbac.authorization.k8s.io/v1
+# kind: ClusterRole
+# metadata:
+#   name: frugalia-read
+# rules:
+#   - apiGroups: [""]
+#     resources: [pods, services, endpoints, persistentvolumeclaims, persistentvolumes, nodes, namespaces]
+#     verbs: [get, list, watch]
+#   - apiGroups: [apps]
+#     resources: [deployments, replicasets, statefulsets]
+#     verbs: [get, list, watch]
+#   - apiGroups: [policy]
+#     resources: [poddisruptionbudgets]
+#     verbs: [get, list]
+#   - apiGroups: [discovery.k8s.io]
+#     resources: [endpointslices]
+#     verbs: [get, list]
+# ---
+# apiVersion: rbac.authorization.k8s.io/v1
+# kind: ClusterRoleBinding
+# metadata:
+#   name: frugalia-read
+# roleRef:
+#   apiGroup: rbac.authorization.k8s.io
+#   kind: ClusterRole
+#   name: frugalia-read
+# subjects:
+#   - kind: ServiceAccount
+#     name: frugalia-mcp
+#     namespace: kagent
+# ---
+# # # The ONLY write permission: patch Deployments in `demo`. A Role (namespaced), not a ClusterRole.
+# apiVersion: rbac.authorization.k8s.io/v1
+# kind: Role
+# metadata:
+#   name: frugalia-patch
+#   namespace: demo
+# rules:
+#   - apiGroups: [apps]
+#     resources: [deployments]
+#     verbs: [patch]
+# ---
+# apiVersion: rbac.authorization.k8s.io/v1
+# kind: RoleBinding
+# metadata:
+#   name: frugalia-patch
+#   namespace: demo
+# roleRef:
+#   apiGroup: rbac.authorization.k8s.io
+#   kind: Role
+#   name: frugalia-patch
+# subjects:
+#   - kind: ServiceAccount
+#     name: frugalia-mcp
+#     namespace: kagent
+# ---
+# # # Identity for CronJobs and the alert webhook (they only start agent runs).
+# apiVersion: v1
+# kind: ServiceAccount
+# metadata:
+#   name: frugalia-invoker
+#   namespace: kagent
+# ---
+# # # Placeholder permissions: read kagent Agents. Verify in the kagent docs what the CLI needs
+# # # in-cluster (often nothing from the Kubernetes API, only network access to the controller).
+# apiVersion: rbac.authorization.k8s.io/v1
+# kind: Role
+# metadata:
+#   name: kagent-invoker
+#   namespace: kagent
+# rules:
+#   - apiGroups: [kagent.dev]
+#     resources: [agents]
+#     verbs: [get, list]
+# ---
+# apiVersion: rbac.authorization.k8s.io/v1
+# kind: RoleBinding
+# metadata:
+#   name: kagent-invoker
+#   namespace: kagent
+# roleRef:
+#   apiGroup: rbac.authorization.k8s.io
+#   kind: Role
+#   name: kagent-invoker
+# subjects:
+#   - kind: ServiceAccount
+#     name: frugalia-invoker
+#     namespace: kagent
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Using verbs: ["*"] "just for the lab": it includes delete and escalate.
+# - Granting patch via a ClusterRole + ClusterRoleBinding: then every namespace is patchable.
+# - Forgetting discovery.k8s.io: has_ready_endpoints fails with 403 Forbidden.
+# - Testing RBAC with your admin user instead of --as=system:serviceaccount:kagent:frugalia-mcp.
+# =====================================================================

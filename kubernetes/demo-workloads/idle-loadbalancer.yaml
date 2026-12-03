@@ -1,0 +1,43 @@
+# =====================================================================
+# FILE:        kubernetes/demo-workloads/idle-loadbalancer.yaml
+# PURPOSE:     "legacy-api": a LoadBalancer Service whose selector matches no pods. On a cloud
+#              it would bill ~18 USD/month for serving nothing.
+# SRS:         FR-LAB-2, FR-ZR-2
+# MILESTONE:   M1
+# LEARN FIRST: Service types, selectors, EndpointSlices; k3d's built-in servicelb (klipper)
+#              (Study Guide ch. 2)
+# DEPENDS ON:  namespaces.yaml (demo)
+# USED BY:     detect_zombie_resources, integration test
+# FUNCTIONS:
+#   Service legacy-api
+#     WHAT:  type LoadBalancer, selector app=legacy-api, port 8088 - no Deployment exists.
+#     EXPECTED FRUGALIA OUTPUT:
+#       detect_zombie_resources("demo").idle_loadbalancers contains
+#       {name: legacy-api, selector: {app: legacy-api}, monthly_usd: 18.25}.
+#     EDGE:  port 8088 avoids clashing with other LoadBalancers on the k3d host ports.
+#     TEST:  test_zombies.py; integration test.
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py kubernetes/demo-workloads/idle-loadbalancer.yaml
+#   kubectl apply -f kubernetes/demo-workloads/idle-loadbalancer.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# apiVersion: v1
+# kind: Service
+# metadata:
+#   name: legacy-api
+#   namespace: demo
+# spec:
+#   type: LoadBalancer
+#   selector:
+#     app: legacy-api  # nothing has this label -> no endpoints
+#   ports:
+#     - port: 8088
+#       targetPort: 8080
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Using port 80/443 while Traefik is enabled in k3d: the svclb pods stay Pending.
+# - Expecting kubectl get svc to show an external IP "pending" forever - k3d assigns node IPs.
+# =====================================================================

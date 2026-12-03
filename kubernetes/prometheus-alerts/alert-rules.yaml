@@ -1,0 +1,84 @@
+# =====================================================================
+# FILE:        kubernetes/prometheus-alerts/alert-rules.yaml
+# PURPOSE:     A PrometheusRule with one recording rule and two alerts. Alerts carry the label
+#              frugalia_workflow, which AlertManager routes to our webhook, which starts the
+#              matching agent. This is the "alert-triggered" flow (docs/ARCHITECTURE.md).
+# SRS:         FR-AUTO-3, FR-RS-1, FR-ZR-1
+# MILESTONE:   M8
+# LEARN FIRST: PrometheusRule CRD (Prometheus Operator), recording rules, alert `for:`,
+#              `unless on (...)` set operations (Study Guide ch. 4 "Prometheus & alerting")
+# DEPENDS ON:  kube-prometheus-stack (ruleSelectorNilUsesHelmValues: false so this rule is
+#              picked up without special labels), kube-state-metrics, cAdvisor metrics
+# USED BY:     Prometheus -> AlertManager (alertmanager-values.yaml) -> webhook/main.py
+# FUNCTIONS:
+#   record frugalia:container_cpu_usage:rate5m
+#     WHAT:  CPU cores used per namespace (5m rate), pre-computed every 30 s.
+#     WHY:   cheaper alert evaluation; naming convention level:metric:operation.
+#   alert NamespaceCPUOverProvisioned
+#     WHAT:  used / requested CPU < 0.2 for 6h in a non-protected namespace.
+#     LABELS: severity info, frugalia_workflow rightsizing.
+#     EDGE:  namespaces with zero requests divide by 0 -> no series -> no alert (fine).
+#   alert UnusedPVCs
+#     WHAT:  count of PVCs not referenced by any pod > 0 for 24h.
+#     LABELS: severity info, frugalia_workflow zombies.
+#     TEST:  Prometheus UI -> Alerts shows both as pending/firing in the lab (demo namespace
+#            is heavily over-provisioned; old-reports-data is unmounted).
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py kubernetes/prometheus-alerts/alert-rules.yaml
+#   kubectl apply -f kubernetes/prometheus-alerts/alert-rules.yaml
+#   for a quick test, temporarily change `for: 6h` to `for: 5m` (then change it back!).
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# apiVersion: monitoring.coreos.com/v1
+# kind: PrometheusRule
+# metadata:
+#   name: frugalia-rules
+#   namespace: monitoring
+#   labels:
+#     release: prometheus  # harmless; needed only if ruleSelectorNilUsesHelmValues were true
+# spec:
+#   groups:
+#     - name: frugalia.recording
+#       interval: 30s
+#       rules:
+#         - record: frugalia:container_cpu_usage:rate5m
+#           expr: sum by (namespace) (rate(container_cpu_usage_seconds_total{container!="", container!="POD"}[5m]))
+#     - name: frugalia.alerts
+#       rules:
+#         - alert: NamespaceCPUOverProvisioned
+#           # # used / requested < 20%, protected namespaces excluded with a negative regex.
+#           expr: |
+#             (
+#               frugalia:container_cpu_usage:rate5m{namespace!~"kube-system|monitoring|kagent|opencost"}
+#               / on (namespace)
+#               sum by (namespace) (kube_pod_container_resource_requests{resource="cpu"})
+#             ) < 0.2
+#           for: 6h
+#           labels:
+#             severity: info
+#             frugalia_workflow: rightsizing
+#           annotations:
+#             summary: "Namespace {{ $labels.namespace }} uses less than 20% of its requested CPU."
+#         - alert: UnusedPVCs
+#           # # Every PVC (kube_persistentvolumeclaim_info) "unless" one that a pod spec references.
+#           expr: |
+#             count by (namespace) (
+#               kube_persistentvolumeclaim_info{namespace!~"kube-system|monitoring|kagent|opencost"}
+#               unless on (namespace, persistentvolumeclaim)
+#               kube_pod_spec_volumes_persistentvolumeclaims_info
+#             ) > 0
+#           for: 24h
+#           labels:
+#             severity: info
+#             frugalia_workflow: zombies
+#           annotations:
+#             summary: "{{ $value }} PVC(s) in {{ $labels.namespace }} are not mounted by any pod."
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Short `for:` values left in place after testing -> an agent run every few minutes.
+# - Dividing without `on (namespace)` when label sets differ -> empty result, alert never fires.
+# - Forgetting frugalia_workflow: AlertManager will not route the alert to the webhook.
+# =====================================================================

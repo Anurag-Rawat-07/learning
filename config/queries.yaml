@@ -1,0 +1,81 @@
+# =====================================================================
+# FILE:        config/queries.yaml
+# PURPOSE:     Named PromQL templates. Tools refer to queries by NAME only, so the LLM never
+#              writes raw PromQL (safer, cheaper, deterministic). Templates contain the
+#              placeholders {ns} (namespace) and {days} (lookback window in days).
+# SRS:         FR-DATA-2, FR-RS-1, FR-RS-3, FR-BP-1, NFR-SEC-4, NFR-MAINT-2
+# MILESTONE:   M4
+# LEARN FIRST: PromQL instant vectors, rate(), sum by, subqueries [range:step],
+#              quantile_over_time (Study Guide ch. 4 "Prometheus & PromQL")
+# DEPENDS ON:  metrics from cAdvisor (container_*), kube-state-metrics (kube_*)
+# USED BY:     src/frugalia/core/prometheus_client.py load_queries() / run_named();
+#              tools analyze_rightsizing, get_prometheus_metrics, check_node_utilization
+# FUNCTIONS:
+#   (keys) cpu_p95, mem_p99, oom_killed, throttling, namespace_cpu_efficiency,
+#          node_cpu_requested_ratio, node_mem_requested_ratio
+#     WHAT:  query name -> PromQL template string.
+#     WHY:   one place to tune queries; names form an allow-list (unknown name -> ValueError).
+#     HOW:   run_named() fills placeholders with str.replace (NOT str.format - see below).
+#     EDGE:  {ns} is validated against ^[a-z0-9-]*$ before substitution (no PromQL injection).
+#     TEST:  test_rightsizing.py monkeypatches run_named; integration test runs them for real.
+# WHY str.replace AND NOT str.format:
+#   PromQL itself uses braces for label matchers: {namespace="demo", container!=""}.
+#   str.format treats EVERY { } pair as a placeholder, so it would raise KeyError on
+#   'namespace="..."' (or force us to escape every brace as {{ }}). str.replace("{ns}", ns)
+#   touches only the exact text "{ns}" and leaves all other braces alone.
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py config/queries.yaml
+#   then paste each query (with ns=demo, days=1) into the Prometheus UI to check it returns data.
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# # # Every value is a single-quoted YAML string, so the double quotes inside PromQL need no escaping.
+#
+# # # cpu_p95 - 95th percentile CPU usage per (pod, container) over the last {days} days. UNIT: cores.
+# # #   container_cpu_usage_seconds_total : counter of CPU seconds used (cAdvisor).
+# # #   rate(...[5m])                     : per-second increase over 5 min = cores in use.
+# # #   container!="", container!="POD"   : drop pod-level totals and the pause container.
+# # #   sum by (pod, container)           : one series per container (adds CPU of all cores).
+# # #   ( ... )[{days}d:5m]               : SUBQUERY - evaluate the inner expr every 5 min for {days} days.
+# # #   quantile_over_time(0.95, ...)     : the value 95% of those samples are below.
+# cpu_p95: 'quantile_over_time(0.95, (sum by (pod, container) (rate(container_cpu_usage_seconds_total{namespace="{ns}", container!="", container!="POD"}[5m])))[{days}d:5m])'
+#
+# # # mem_p99 - 99th percentile memory working set per (pod, container). UNIT: bytes.
+# # #   container_memory_working_set_bytes : memory the kernel cannot easily reclaim; the OOM killer uses it.
+# # #   max by (pod, container)            : one series per container (max avoids double counting).
+# # #   p99 (not p95) for memory           : memory is not compressible - running short means OOMKill,
+# # #                                        so we size for nearly the worst case.
+# mem_p99: 'quantile_over_time(0.99, (max by (pod, container) (container_memory_working_set_bytes{namespace="{ns}", container!="", container!="POD"}))[{days}d:5m])'
+#
+# # # oom_killed - containers whose LAST termination was an OOM kill. UNIT: 1 (boolean series).
+# # #   kube_pod_container_status_last_terminated_reason : kube-state-metrics, value 1 for the reason.
+# # #   == 1 : keep only series currently equal to 1. Any result -> skip that container (never shrink it).
+# oom_killed: 'kube_pod_container_status_last_terminated_reason{namespace="{ns}", reason="OOMKilled"} == 1'
+#
+# # # throttling - fraction of CFS periods in which the container was CPU-throttled, last 1h. UNIT: ratio 0..1.
+# # #   container_cpu_cfs_throttled_periods_total / container_cpu_cfs_periods_total : throttled / all periods.
+# # #   A value above throttle_limit (0.10) means the CPU LIMIT is already too tight -> skip.
+# throttling: 'sum by (pod, container) (rate(container_cpu_cfs_throttled_periods_total{namespace="{ns}", container!=""}[1h])) / sum by (pod, container) (rate(container_cpu_cfs_periods_total{namespace="{ns}", container!=""}[1h]))'
+#
+# # # namespace_cpu_efficiency - CPU used / CPU requested per namespace, last 1h. UNIT: ratio (0.2 = 20%).
+# # #   kube_pod_container_resource_requests{resource="cpu"} : requested cores (kube-state-metrics).
+# # #   No {ns} placeholder: it returns every namespace (used by get_prometheus_metrics and the alert).
+# namespace_cpu_efficiency: 'sum by (namespace) (rate(container_cpu_usage_seconds_total{container!="", container!="POD"}[1h])) / sum by (namespace) (kube_pod_container_resource_requests{resource="cpu"})'
+#
+# # # node_cpu_requested_ratio - requested CPU / allocatable CPU per node. UNIT: ratio.
+# # #   kube_node_status_allocatable{resource="cpu"} : cores the scheduler may hand out on the node.
+# # #   Low values mean the node is mostly empty -> bin-packing candidate.
+# node_cpu_requested_ratio: 'sum by (node) (kube_pod_container_resource_requests{resource="cpu"}) / sum by (node) (kube_node_status_allocatable{resource="cpu"})'
+#
+# # # node_mem_requested_ratio - same as above for memory. UNIT: ratio.
+# node_mem_requested_ratio: 'sum by (node) (kube_pod_container_resource_requests{resource="memory"}) / sum by (node) (kube_node_status_allocatable{resource="memory"})'
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Using str.format on these templates -> KeyError: 'namespace="demo", container!=""'.
+# - Forgetting container!="POD": the pause container adds fake rows with ~0 usage.
+# - Asking for [7d:5m] on a lab that is 2 hours old: you get data, but it is not meaningful;
+#   the min_age_days check in analyze_rightsizing exists for this reason.
+# - Dividing series with different label sets: both sides of "/" must share the "by (...)" labels.
+# =====================================================================

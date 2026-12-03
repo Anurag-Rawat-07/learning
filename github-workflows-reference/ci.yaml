@@ -1,0 +1,57 @@
+# =====================================================================
+# FILE:        github-workflows-reference/ci.yaml   (move to .github/workflows/ci.yaml at M9)
+# PURPOSE:     Continuous integration on every push and pull request: install with uv, lint
+#              with ruff, type-check with mypy, run unit tests only. No API keys, no cluster,
+#              no LLM - free on GitHub's runners for public repos.
+# SRS:         NFR-TEST-1, NFR-MAINT-1, NFR-FREE-1
+# MILESTONE:   M9
+# LEARN FIRST: GitHub Actions basics (workflow, job, step, uses vs run), caching
+#              (Study Guide ch. 8 "CI/CD")
+# DEPENDS ON:  pyproject.toml, tests/unit/
+# USED BY:     GitHub Actions
+# FUNCTIONS:
+#   job test
+#     WHAT:  checkout -> setup-uv (with cache) -> uv sync -> ruff -> mypy -> pytest.
+#     WHY:   -m "not integration and not eval" keeps CI deterministic and free.
+#     EDGE:  permissions: contents read only (least privilege for GITHUB_TOKEN).
+#     TEST:  push a branch; the Actions tab shows a green run.
+# WHY NOT .github/ YET: this folder name keeps GitHub from running half-activated workflows.
+# HOW TO ACTIVATE (M9):
+#   uv run python scripts/uncomment_reference.py github-workflows-reference/ci.yaml
+#   mkdir -p .github/workflows && mv github-workflows-reference/ci.yaml .github/workflows/ci.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# name: ci
+#
+# on:
+#   push:
+#     branches: [main]
+#   pull_request:
+#
+# permissions:
+#   contents: read
+#
+# jobs:
+#   test:
+#     runs-on: ubuntu-latest
+#     steps:
+#       - uses: actions/checkout@v4
+#       - uses: astral-sh/setup-uv@v6
+#         with:
+#           enable-cache: true
+#       - name: Install dependencies
+#         run: uv sync
+#       - name: Lint
+#         run: uv run ruff check .
+#       - name: Type check
+#         run: uv run mypy src webhook
+#       - name: Unit tests (no cluster, no LLM)
+#         run: uv run pytest -m "not integration and not eval" -q
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Adding GEMINI_API_KEY to CI "for evals": evals are manual; CI must need no secrets.
+# - `permissions: write-all`: the default token then can push to your repo.
+# =====================================================================

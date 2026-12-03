@@ -1,0 +1,69 @@
+# =====================================================================
+# FILE:        kubernetes/demo-workloads/busy-worker.yaml
+# PURPOSE:     "report-worker": 3 replicas that really use CPU (a busy loop between 20% and 50%
+#              of one core) but request 800m. Shows a MODERATE rightsizing case where the
+#              recommendation is based on real usage, not on the floor.
+# SRS:         FR-LAB-2, FR-RS-1, FR-RS-2
+# MILESTONE:   M1
+# LEARN FIRST: p95 vs average, headroom (Study Guide ch. 4-5)
+# DEPENDS ON:  namespaces.yaml (demo)
+# USED BY:     analyze_rightsizing, check_node_utilization (adds real load), integration test
+# FUNCTIONS:
+#   Deployment report-worker
+#     WHAT:  python:3.12-alpine running an inline duty-cycle loop; requests 800m / 128Mi.
+#     EXPECTED FRUGALIA OUTPUT:
+#       analyze_rightsizing("demo"): row report-worker/worker with cpu_p95 ~0.5 cores ->
+#       cpu_recommended ~600m (0.5 * 1.2), mem_recommended 64Mi (floor); a smaller saving
+#       than checkout, so it appears below it in the table.
+#     EDGE:  on a small laptop 3 x 0.5 core of real load is noticeable - scale to 1 if needed.
+#     TEST:  integration test asserts "report-worker" is in the rows.
+# HOW TO ACTIVATE:
+#   uv run python scripts/uncomment_reference.py kubernetes/demo-workloads/busy-worker.yaml
+#   kubectl apply -f kubernetes/demo-workloads/busy-worker.yaml
+# =====================================================================
+
+# ===== REFERENCE IMPLEMENTATION START =====
+# apiVersion: apps/v1
+# kind: Deployment
+# metadata:
+#   name: report-worker
+#   namespace: demo
+#   labels:
+#     app: report-worker
+# spec:
+#   replicas: 3
+#   selector:
+#     matchLabels:
+#       app: report-worker
+#   template:
+#     metadata:
+#       labels:
+#         app: report-worker
+#     spec:
+#       containers:
+#         - name: worker
+#           image: python:3.12-alpine
+#           command: ["python", "-c"]
+#           # # Every 100 ms: spin for duty*100 ms, sleep for the rest. duty is random 0.2..0.5,
+#           # # so the container uses 20-50% of one core.
+#           args:
+#             - |
+#               import random, time
+#               while True:
+#                   duty = random.uniform(0.2, 0.5)
+#                   end = time.time() + duty * 0.1
+#                   while time.time() < end:
+#                       pass
+#                   time.sleep((1 - duty) * 0.1)
+#           resources:
+#             requests:
+#               cpu: 800m
+#               memory: 128Mi
+# ===== REFERENCE IMPLEMENTATION END =====
+
+# =====================================================================
+# COMMON MISTAKES
+# - Adding a CPU limit of 200m: the loop gets throttled and analyze_rightsizing SKIPS it
+#   (throttling > 10%) - which is actually a nice way to demo the throttling check.
+# - Indentation errors in the inline Python (YAML block scalars keep indentation).
+# =====================================================================
